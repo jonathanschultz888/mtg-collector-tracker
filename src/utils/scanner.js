@@ -31,12 +31,32 @@ const SET_TITLE_KEYWORDS = [
   ['tarkir', 'tdm'],
 ];
 
-function matchSetCodeFromTitle(title) {
+async function fetchScryfallSets() {
+  try {
+    const res = await fetch('https://api.scryfall.com/sets', {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return (json.data || [])
+      .filter((s) => s.name && s.code && s.name.length >= 4)
+      .sort((a, b) => b.name.length - a.name.length);
+  } catch {
+    return [];
+  }
+}
+
+function matchSetCodeFromTitle(title, scryfallSets = []) {
   const lower = (title || '').toLowerCase();
+  for (const s of scryfallSets) {
+    if (lower.includes(s.name.toLowerCase())) {
+      return s.code;
+    }
+  }
   for (const [keyword, code] of SET_TITLE_KEYWORDS) {
     if (lower.includes(keyword)) return code;
   }
-  return 'fdn';
+  return null;
 }
 
 export function detectPostalRegion(postalCode) {
@@ -185,13 +205,28 @@ export async function runMarketScan({ postalCode, priceGoalCad, productType = 'c
     fxLive = fx.live;
   }
 
+  const scryfallSets = await fetchScryfallSets();
+
+  if (Array.isArray(liveServerItems)) {
+    liveServerItems = liveServerItems.map((item) => ({
+      ...item,
+      setCode: matchSetCodeFromTitle(item.title, scryfallSets),
+    }));
+  }
+
   const inStockListings = liveServerItems || STORE_LISTINGS.filter((l) => l.inStock === true);
-  const setCodes = inStockListings.map((l) => l.setCode);
+  const setCodes = inStockListings.map((l) => l.setCode).filter(Boolean);
   const chaseMap = await fetchSetChaseData(setCodes);
 
   const enriched = inStockListings.map((listing) => {
-    const setInfo = MTG_SETS[listing.setCode];
-    const chase = chaseMap[listing.setCode];
+    const setInfo = MTG_SETS[listing.setCode] || { name: listing.title, topChaseCad: 0 };
+    const chase = chaseMap[listing.setCode] || {
+      chaseCount: 0,
+      topChase: 'N/A (Set not matched)',
+      topChaseUsd: null,
+      top3Chases: [],
+      live: false,
+    };
 
     const basePriceCad =
       listing.currency === 'USD'
