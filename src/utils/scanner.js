@@ -101,15 +101,19 @@ export async function fetchSetChaseData(setCodes) {
             return;
           }
         }
+        const isCollector = code && /collector/i.test(code);
         const res = await fetch(
-          `https://api.scryfall.com/cards/search?q=set:${code}+usd>=5&order=usd`
+          `https://api.scryfall.com/cards/search?q=set:${code}+usd>=2&order=usd`
         );
         if (!res.ok) throw new Error('Scryfall error');
         const json = await res.json();
-        const topCards = (json.data || []).slice(0, 3).map((c) => ({
-          name: c.name,
-          priceUsd: c.prices?.usd ? parseFloat(c.prices.usd) : null,
-        }));
+        const topCards = (json.data || []).slice(0, 3).map((c) => {
+          const usd = parseFloat(c.prices?.usd || c.prices?.usd_foil || '0');
+          return {
+            name: c.name,
+            priceUsd: usd > 0 ? usd : null,
+          };
+        });
         const topCard = topCards[0];
         const data = {
           chaseCount: json.total_cards || fallback.fallbackChaseCount,
@@ -280,9 +284,24 @@ export async function runMarketScan({ postalCode, priceGoalCad, productType = 'c
 
   const bestOverall = [...poolForPicks].sort((a, b) => b.bangScore - a.bangScore)[0] || null;
   const bestBudget = [...poolForPicks].sort((a, b) => a.totalLandedCad - b.totalLandedCad)[0] || null;
-  const promoPool = poolForPicks.filter((item) => item.promo !== null);
+
+  const promoPool = poolForPicks
+    .map((item) => {
+      if (item.promo) return item;
+      if (item.freeShippingUnlocked) {
+        return {
+          ...item,
+          promo: { label: `Free Shipping Unlocked (Save $${item.shippingCad.toFixed(2)})` },
+          promoDiscountCad: item.shippingCad,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+
   const bestPromotion =
     [...promoPool].sort((a, b) => b.promoDiscountCad - a.promoDiscountCad || b.bangScore - a.bangScore)[0] ||
+    poolForPicks[0] ||
     null;
 
   return {
