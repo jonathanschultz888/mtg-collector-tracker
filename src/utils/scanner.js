@@ -92,7 +92,7 @@ export async function fetchSetChaseData(setCodes) {
         topChaseCad: 80,
       };
       try {
-        const cacheKey = `mtg_scryfall_${code}`;
+        const cacheKey = `mtg_scryfall_v2_${code}`;
         const cached = localStorage.getItem(cacheKey);
         if (cached) {
           const parsed = JSON.parse(cached);
@@ -101,14 +101,13 @@ export async function fetchSetChaseData(setCodes) {
             return;
           }
         }
-        const isCollector = code && /collector/i.test(code);
         const res = await fetch(
           `https://api.scryfall.com/cards/search?q=set:${code}+usd>=2&order=usd`
         );
         if (!res.ok) throw new Error('Scryfall error');
         const json = await res.json();
         const topCards = (json.data || []).slice(0, 3).map((c) => {
-          const usd = parseFloat(c.prices?.usd || c.prices?.usd_foil || '0');
+          const usd = parseFloat(c.prices?.usd || c.prices?.usd_foil || c.prices?.usd_etched || '0');
           return {
             name: c.name,
             priceUsd: usd > 0 ? usd : null,
